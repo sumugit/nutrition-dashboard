@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>栄養と食費の推移</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
+    --grid: #e1e0d9; --axis: #c3c2b7; --ring: rgba(11,11,11,0.10);
+    --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --prev: #c3c2b7;
+    --good: #006300; --critical: #d03b3b; --target: #898781;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+      --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
+      --s1: #3987e5; --s2: #d95926; --s3: #199e70; --prev: #52514e;
+      --good: #0ca30c; --critical: #e66767; --target: #898781;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --prev: #52514e;
+    --good: #0ca30c; --critical: #e66767; --target: #898781;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 16px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: center; }
+  .seg { display: inline-flex; border: 1px solid var(--ring); border-radius: 8px; overflow: hidden; background: var(--surface); }
+  .seg button { border: 0; background: none; color: var(--ink-2); padding: 6px 12px; font: inherit; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--ring); }
+  .seg button[aria-pressed="true"] { background: var(--ring); color: var(--ink); font-weight: 600; }
+  .range { color: var(--ink-2); font-size: 13px; margin-left: auto; font-variant-numeric: tabular-nums; }
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+  .tile { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+  .tile .k { color: var(--muted); font-size: 12px; }
+  .tile .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .d { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 8px; }
+  .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 12px; min-width: 0; }
+  .card h2 { font-size: 14px; margin: 0; font-weight: 600; }
+  .card p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+  .chart { width: 100%; height: 340px; }
+  .wide { grid-column: 1 / -1; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chips button { border: 1px solid var(--ring); background: none; color: var(--ink-2); border-radius: 999px;
+                  padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+  .chips button[aria-pressed="true"] { background: var(--s1); border-color: var(--s1); color: #fff; }
+  details { margin-top: 8px; }
+  summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 4px 8px; border-bottom: 1px solid var(--grid); text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+  @media (max-width: 720px) {
+    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid { grid-template-columns: minmax(0, 1fr); }
+    .range { margin-left: 0; width: 100%; }
+    .chart { height: 300px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>栄養と食費の推移</h1>
+    <span class="sub" id="updated"></span>
+  </header>
+
+  <div class="filters">
+    <div class="seg" id="presets" role="group" aria-label="期間">
+      <button data-days="7">7日</button>
+      <button data-days="30" aria-pressed="true">30日</button>
+      <button data-days="90">90日</button>
+      <button data-days="0">全期間</button>
+    </div>
+    <div class="seg" id="unit" role="group" aria-label="食費の集計単位">
+      <button data-unit="day" aria-pressed="true">日ごと</button>
+      <button data-unit="week">週ごと</button>
+    </div>
+    <span class="range" id="range"></span>
+  </div>
+
+  <div class="tiles">
+    <div class="tile"><div class="k">筋肥大スコア</div><div class="v" id="t-score">–</div><div class="d" id="t-score-d"></div></div>
+    <div class="tile"><div class="k">記録した日</div><div class="v" id="t-days">–</div><div class="d" id="t-days-d"></div></div>
+    <div class="tile"><div class="k">食べた分の費用</div><div class="v" id="t-cost">–</div><div class="d" id="t-cost-d"></div></div>
+    <div class="tile"><div class="k">レシートの買い物額</div><div class="v" id="t-buy">–</div><div class="d" id="t-buy-d"></div></div>
+  </div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>栄養の達成率</h2>
+      <p>選んだ期間の1日平均 ÷ 目標。灰色の線は直前の同じ長さの期間。項目名を押すと右の推移が切り替わります。</p>
+      <div class="chart" id="radar"></div>
+    </section>
+    <section class="card">
+      <h2 id="trend-title">達成率の推移</h2>
+      <p>日ごとの達成率と、7日間の移動平均。点線が目標の100%。</p>
+      <div class="chips" id="chips"></div>
+      <div class="chart" id="trend" style="height:300px"></div>
+    </section>
+    <section class="card wide">
+      <h2>食費の推移</h2>
+      <p>棒: 食べた分の費用（自炊・外食・事後記録）／線: レシートで買った金額。下のバーかドラッグで期間を動かせます。</p>
+      <div class="chart" id="cost"></div>
+      <details>
+        <summary>表で見る</summary>
+        <div class="tablewrap"><table id="table"></table></div>
+      </details>
+    </section>
+  </div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
+<script>
+(async function () {
+  const $ = (id) => document.getElementById(id);
+  const yen = (v) => Math.round(v).toLocaleString("ja-JP") + "円";
+  const pct = (v) => Math.round(v * 100) + "%";
+  const fmt = (v) => v >= 100 ? Math.round(v).toLocaleString("ja-JP") : (Math.round(v * 10) / 10).toString();
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  let data;
+  try {
+    const res = await fetch("data.json", { cache: "no-store" });
+    data = await res.json();
+  } catch (e) {
+    document.querySelector("main").insertAdjacentHTML("beforeend", '<div class="empty">データを読み込めませんでした</div>');
+    return;
+  }
+  $("updated").textContent = `${data.updated.slice(5).replace("-", "/")} 更新（前日までの記録）`;
+
+  // 記録の無い日も0で埋めて、日付を連続させる
+  const byDate = Object.fromEntries(data.days.map((d) => [d.date, d]));
+  const allDates = [];
+  if (data.days.length) {
+    const end = new Date(data.days[data.days.length - 1].date + "T00:00:00");
+    for (let d = new Date(data.days[0].date + "T00:00:00"); d <= end; d.setDate(d.getDate() + 1)) {
+      allDates.push(d.toLocaleDateString("sv-SE"));
+    }
+  }
+  if (!allDates.length) {
+    document.querySelector(".grid").innerHTML = '<div class="empty wide">まだ記録がありません</div>';
+    return;
+  }
+  const targets = Object.fromEntries(data.nutrients.map((n) => [n.code, n]));
+  const sourceColor = { "自炊": "--s1", "外食": "--s2", "事後記録": "--s3" };
+
+  const state = { start: 0, end: allDates.length - 1, unit: "day", nutrient: data.nutrients[0].code };
+  const charts = { radar: echarts.init($("radar")), trend: echarts.init($("trend")), cost: echarts.init($("cost")) };
+
+  function summarize(i0, i1) {
+    const sums = Object.fromEntries(data.nutrients.map((n) => [n.code, 0]));
+    let logged = 0, cost = 0, buy = 0;
+    for (let i = Math.max(0, i0); i <= i1; i++) {
+      const r = byDate[allDates[i]];
+      if (!r) continue;
+      cost += Object.values(r.cost).reduce((a, b) => a + b, 0);
+      buy += r.purchases;
+      if (!r.meals) continue;
+      logged++;
+      for (const c in sums) sums[c] += r.nutrients[c];
+    }
+    const items = data.nutrients.map((n) => {
+      const perDay = logged ? sums[n.code] / logged : 0;
+      return { ...n, perDay, ratio: n.target ? perDay / n.target : 0 };
+    });
+    const score = logged ? items.reduce((a, it) => a + Math.min(it.ratio, 1), 0) / items.length : null;
+    return { logged, items, score, cost, buy, days: Math.max(0, i1 - Math.max(0, i0) + 1) };
+  }
+
+  function axisStyle() {
+    return {
+      axisLine: { lineStyle: { color: css("--axis") } },
+      axisTick: { show: false },
+      axisLabel: { color: css("--muted"), fontSize: 11 },
+      splitLine: { lineStyle: { color: css("--grid") } },
+    };
+  }
+  const tooltipBase = () => ({
+    backgroundColor: css("--surface"), borderColor: css("--ring"), textStyle: { color: css("--ink"), fontSize: 12 },
+    extraCssText: "box-shadow: 0 2px 8px rgba(0,0,0,.12); border-radius: 8px;",
+  });
+
+  function renderTiles(cur, prev) {
+    $("range").textContent = `${allDates[state.start].replaceAll("-", "/")} 〜 ${allDates[state.end].slice(5).replace("-", "/")}（${cur.days}日間）`;
+    $("t-score").textContent = cur.score == null ? "–" : pct(cur.score);
+    if (cur.score != null && prev.score != null) {
+      const diff = Math.round((cur.score - prev.score) * 100);
+      $("t-score-d").innerHTML = `<span style="color:var(${diff >= 0 ? "--good" : "--critical"})">${diff >= 0 ? "▲" : "▼"} ${Math.abs(diff)}pt</span> 直前の期間比`;
+    } else { $("t-score-d").textContent = ""; }
+    $("t-days").textContent = `${cur.logged}日`;
+    $("t-days-d").textContent = `${cur.days}日のうち`;
+    $("t-cost").textContent = yen(cur.cost);
+    $("t-cost-d").textContent = `1日平均 ${yen(cur.days ? cur.cost / cur.days : 0)}`;
+    $("t-buy").textContent = yen(cur.buy);
+    $("t-buy-d").textContent = prev.buy ? `直前の期間 ${yen(prev.buy)}` : "";
+  }
+
+  function renderRadar(cur, prev) {
+    const max = 1.5;
+    charts.radar.setOption({
+      tooltip: { ...tooltipBase(), trigger: "item", formatter: (p) => {
+        const list = p.seriesName === "目標" ? null : (p.seriesName === "選んだ期間" ? cur : prev).items;
+        if (!list) return "目標 100%";
+        return `<b>${p.seriesName}</b><br>` + list.map((it) =>
+          `${it.label}　${pct(it.ratio)}　<span style="color:${css("--muted")}">${fmt(it.perDay)} / ${fmt(it.target)}${it.unit}</span>`).join("<br>");
+      } },
+      legend: { bottom: 0, textStyle: { color: css("--ink-2"), fontSize: 11 }, itemWidth: 14, itemHeight: 8,
+                data: ["選んだ期間", "直前の期間", "目標"] },
+      radar: {
+        radius: "62%", center: ["50%", "47%"], splitNumber: 3, triggerEvent: true,
+        indicator: cur.items.map((it) => ({ name: it.label, max })),
+        axisName: { color: css("--ink-2"), fontSize: 11, formatter: (name) => {
+          const it = cur.items.find((x) => x.label === name);
+          return `${name}\n{v|${cur.logged ? pct(it.ratio) : "–"}}`;
+        }, rich: { v: { fontSize: 13, fontWeight: 600, color: css("--ink"), padding: [2, 0, 0, 0] } } },
+        splitLine: { lineStyle: { color: css("--grid") } },
+        splitArea: { show: false },
+        axisLine: { lineStyle: { color: css("--grid") } },
+      },
+      series: [{
+        type: "radar", symbolSize: 8,
+        data: [
+          { name: "目標", value: cur.items.map(() => 1), symbol: "none",
+            lineStyle: { type: "dashed", width: 1.5, color: css("--target") }, itemStyle: { color: css("--target") } },
+          // 直前の期間に記録が無ければ描かない（中心に潰れた線が出るだけなので）
+          ...(prev.logged ? [{ name: "直前の期間", value: prev.items.map((it) => Math.min(it.ratio, max)), symbol: "none",
+            lineStyle: { width: 2, color: css("--prev") }, itemStyle: { color: css("--prev") } }] : []),
+          { name: "選んだ期間", value: cur.items.map((it) => Math.min(it.ratio, max)),
+            lineStyle: { width: 2, color: css("--s1") }, itemStyle: { color: css("--s1"), borderColor: css("--surface"), borderWidth: 2 },
+            areaStyle: { color: css("--s1"), opacity: 0.18 } },
+        ],
+      }],
+    }, true);
+  }
+
+  function renderChips() {
+    $("chips").innerHTML = data.nutrients.map((n) =>
+      `<button data-code="${n.code}" aria-pressed="${n.code === state.nutrient}">${n.label}</button>`).join("");
+  }
+
+  function renderTrend() {
+    const n = targets[state.nutrient];
+    $("trend-title").textContent = `${n.label}の達成率の推移（目標 ${fmt(n.target)}${n.unit}/日）`;
+    const dates = allDates.slice(state.start, state.end + 1);
+    const daily = dates.map((d) => {
+      const r = byDate[d];
+      return r && r.meals ? Math.round((r.nutrients[n.code] / n.target) * 100) : null;
+    });
+    // 7日移動平均は、選んだ期間の前の日も含めて計算する（左端が欠けないように）
+    const avg = dates.map((_, k) => {
+      const i = state.start + k, vals = [];
+      for (let j = Math.max(0, i - 6); j <= i; j++) {
+        const r = byDate[allDates[j]];
+        if (r && r.meals) vals.push(r.nutrients[n.code] / n.target);
+      }
+      return vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) : null;
+    });
+    charts.trend.setOption({
+      grid: { left: 44, right: 16, top: 16, bottom: 48 },
+      tooltip: { ...tooltipBase(), trigger: "axis", axisPointer: { type: "line", lineStyle: { color: css("--axis") } },
+        formatter: (ps) => {
+          const d = dates[ps[0].dataIndex], r = byDate[d];
+          const amount = r && r.meals ? `${fmt(r.nutrients[n.code])}${n.unit}` : "記録なし";
+          return `<b>${d.slice(5).replace("-", "/")}</b><br>` + ps.map((p) =>
+            `${p.marker}${p.seriesName}　${p.value == null ? "–" : p.value + "%"}`).join("<br>") +
+            `<br><span style="color:${css("--muted")}">摂取 ${amount}</span>`;
+        } },
+      legend: { bottom: 0, textStyle: { color: css("--ink-2"), fontSize: 11 }, itemWidth: 14, itemHeight: 8 },
+      xAxis: { type: "category", data: dates.map((d) => d.slice(5).replace("-", "/")), boundaryGap: false, ...axisStyle(), splitLine: { show: false } },
+      yAxis: { type: "value", ...axisStyle(), axisLabel: { color: css("--muted"), fontSize: 11, formatter: "{value}%" }, axisLine: { show: false } },
+      series: [
+        { name: "日ごと", type: "line", data: daily, connectNulls: false, symbol: "circle", symbolSize: 7, showAllSymbol: true,
+          lineStyle: { width: 1, color: css("--s1"), opacity: 0.5 }, itemStyle: { color: css("--s1"), borderColor: css("--surface"), borderWidth: 2 },
+          markLine: { silent: true, symbol: "none", label: { show: false }, lineStyle: { type: "dashed", color: css("--target"), width: 1.5 }, data: [{ yAxis: 100 }] } },
+        { name: "7日平均", type: "line", data: avg, connectNulls: true, symbol: "none", smooth: 0.3,
+          lineStyle: { width: 2, color: css("--s2") }, itemStyle: { color: css("--s2") } },
+      ],
+    }, true);
+  }
+
+  // 食費は全期間を描き、下のバーで期間を選ぶ（選んだ期間が上の2つのグラフに反映される）
+  function costSeries() {
+    if (state.unit === "day") {
+      return { labels: allDates.map((d) => d.slice(5).replace("-", "/")), rows: allDates.map((d) => byDate[d]) };
+    }
+    const weeks = [];
+    allDates.forEach((d, i) => {
+      const day = new Date(d + "T00:00:00").getDay(); // 日曜はじまりの週（日曜の振り返りに合わせる）
+      if (!weeks.length || day === 0) weeks.push({ label: d.slice(5).replace("-", "/") + "〜", start: i, rows: [] });
+      if (byDate[d]) weeks[weeks.length - 1].rows.push(byDate[d]);
+    });
+    return { labels: weeks.map((w) => w.label), weeks, rows: weeks.map((w) => w.rows.length ? {
+      cost: Object.fromEntries(data.sources.map((s) => [s, w.rows.reduce((a, r) => a + r.cost[s], 0)])),
+      purchases: w.rows.reduce((a, r) => a + r.purchases, 0) } : null) };
+  }
+
+  function renderCost() {
+    const s = costSeries();
+    // 日の添字 ↔ 棒の添字
+    const toBar = (i) => state.unit === "day" ? i : s.weeks.findIndex((w, k) => i >= w.start && (k === s.weeks.length - 1 || i < s.weeks[k + 1].start));
+    charts.cost.setOption({
+      grid: { left: 64, right: 16, top: 24, bottom: 88 },
+      tooltip: { ...tooltipBase(), trigger: "axis", axisPointer: { type: "shadow", shadowStyle: { color: css("--ring") } },
+        formatter: (ps) => {
+          const row = s.rows[ps[0].dataIndex];
+          if (!row) return `<b>${ps[0].name}</b><br>記録なし`;
+          const total = data.sources.reduce((a, k) => a + row.cost[k], 0);
+          return `<b>${ps[0].name}</b>　食べた分 ${yen(total)}<br>` +
+            ps.filter((p) => p.value).map((p) => `${p.marker}${p.seriesName}　${yen(p.value)}`).join("<br>");
+        } },
+      legend: { bottom: 48, textStyle: { color: css("--ink-2"), fontSize: 11 }, itemWidth: 14, itemHeight: 8 },
+      xAxis: { type: "category", data: s.labels, ...axisStyle(), splitLine: { show: false } },
+      yAxis: { type: "value", ...axisStyle(), axisLine: { show: false },
+               axisLabel: { color: css("--muted"), fontSize: 11, formatter: (v) => v.toLocaleString("ja-JP") + "円" } },
+      dataZoom: [
+        { type: "inside", startValue: toBar(state.start), endValue: toBar(state.end) },
+        { type: "slider", bottom: 8, height: 24, startValue: toBar(state.start), endValue: toBar(state.end),
+          borderColor: css("--ring"), fillerColor: "rgba(42,120,214,0.15)", handleStyle: { color: css("--s1") },
+          textStyle: { color: css("--muted") }, dataBackground: { lineStyle: { color: css("--axis") }, areaStyle: { color: css("--grid") } } },
+      ],
+      series: [
+        ...data.sources.map((src, k) => ({
+          name: src, type: "bar", stack: "cost", barMaxWidth: 28,
+          data: s.rows.map((r) => r ? r.cost[src] : 0),
+          itemStyle: { color: css(sourceColor[src]), borderColor: css("--surface"), borderWidth: 1,
+                       borderRadius: k === data.sources.length - 1 ? [4, 4, 0, 0] : 0 },
+          emphasis: { focus: "series" },
+        })),
+        { name: "レシートの買い物額", type: "line", data: s.rows.map((r) => r && r.purchases ? r.purchases : null),
+          connectNulls: false, symbol: "circle", symbolSize: 8,
+          lineStyle: { width: 2, color: css("--ink-2") }, itemStyle: { color: css("--ink-2"), borderColor: css("--surface"), borderWidth: 2 } },
+      ],
+    }, true);
+    charts.cost.__series = s;
+  }
+
+  function renderTable() {
+    const head = `<tr><th>日付</th>${data.sources.map((s) => `<th>${s}</th>`).join("")}<th>買い物</th>${data.nutrients.map((n) => `<th>${n.label}</th>`).join("")}</tr>`;
+    const body = allDates.slice(state.start, state.end + 1).reverse().map((d) => {
+      const r = byDate[d];
+      if (!r) return `<tr><td>${d}</td><td colspan="${data.sources.length + 1 + data.nutrients.length}" style="text-align:left;color:var(--muted)">記録なし</td></tr>`;
+      return `<tr><td>${d}</td>${data.sources.map((s) => `<td>${r.cost[s] ? yen(r.cost[s]) : "–"}</td>`).join("")}<td>${r.purchases ? yen(r.purchases) : "–"}</td>` +
+        data.nutrients.map((n) => `<td>${r.meals ? pct(r.nutrients[n.code] / n.target) : "–"}</td>`).join("") + "</tr>";
+    }).join("");
+    $("table").innerHTML = head + body;
+  }
+
+  function renderLinked() {
+    const cur = summarize(state.start, state.end);
+    const len = state.end - state.start + 1;
+    const prev = summarize(state.start - len, state.start - 1);
+    renderTiles(cur, prev);
+    renderRadar(cur, prev);
+    renderTrend();
+    renderTable();
+  }
+  function renderAll() { renderChips(); renderLinked(); renderCost(); }
+
+  function setPreset(days) {
+    state.end = allDates.length - 1;
+    state.start = days ? Math.max(0, state.end - days + 1) : 0;
+    document.querySelectorAll("#presets button").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.days === days)));
+  }
+
+  $("presets").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    setPreset(+b.dataset.days); renderLinked(); renderCost();
+  });
+  $("unit").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    state.unit = b.dataset.unit;
+    document.querySelectorAll("#unit button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    renderCost();
+  });
+  $("chips").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    state.nutrient = b.dataset.code; renderChips(); renderTrend();
+  });
+  charts.radar.on("click", (p) => {
+    if (p.componentType !== "radar" || !p.name) return;
+    const label = p.name.split("\n")[0];
+    const n = data.nutrients.find((x) => x.label === label);
+    if (n) { state.nutrient = n.code; renderChips(); renderTrend(); }
+  });
+  // 食費のグラフで期間を動かしたら、上の達成率もその期間で描き直す
+  charts.cost.on("datazoom", () => {
+    const opt = charts.cost.getOption().dataZoom[0], s = charts.cost.__series;
+    let a = opt.startValue, z = opt.endValue;
+    if (state.unit === "week") {
+      a = s.weeks[a].start;
+      z = z + 1 < s.weeks.length ? s.weeks[z + 1].start - 1 : allDates.length - 1;
+    }
+    if (a === state.start && z === state.end) return;
+    state.start = a; state.end = z;
+    document.querySelectorAll("#presets button").forEach((b) => b.setAttribute("aria-pressed", "false"));
+    renderLinked();
+  });
+
+  setPreset(30);
+  renderAll();
+  window.addEventListener("resize", () => Object.values(charts).forEach((c) => c.resize()));
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderAll);
+})();
+</script>
+</body>
+</html>
