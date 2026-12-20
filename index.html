@@ -342,7 +342,8 @@
           emphasis: { focus: "series" },
         })),
         { name: "買い物額", type: "line", data: s.rows.map((r) => r && r.purchases ? r.purchases : null),
-          connectNulls: false, symbol: "circle", symbolSize: 8,
+          // 買い物は数日〜1週間おきなので、買った日どうしを線でつなぐ（買わない日を0円として落とさない）
+          connectNulls: true, symbol: "circle", symbolSize: 8,
           lineStyle: { width: 2, color: css("--ink-2") }, itemStyle: { color: css("--ink-2"), borderColor: css("--surface"), borderWidth: 2 } },
       ],
     }, true);
